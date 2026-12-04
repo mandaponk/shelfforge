@@ -93,3 +93,7 @@ details summary{cursor:pointer;color:var(--muted);font-size:13px}
 .parts .n{font-size:13px}
 .chk.sub{padding-left:28px}
 .chk input:disabled{opacity:.4}
+.view{align-self:flex-start;position:sticky;top:76px}
+.canvas{flex:0 0 auto;height:min(680px,72vh);min-height:420px}
+.parts{max-height:min(560px,60vh);overflow:auto;padding-right:2px}
+.parts li.piece .n{padding-left:10px;border-left:2px solid var(--field-line)}

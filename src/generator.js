@@ -40,7 +40,7 @@ export const DEFAULTS = {
   recess: 8,       // Wanne sitzt so weit hinter der Fach-Vorderkante (Platz für Türen)
   printer: 'voron350', bx: 350, by: 350, bz: 340,
   mode: 'count', count: 3, units: '6, 6, 10',
-  gridfinity: true, openFloor: true, label: true, antiTip: true, tipFused: false, rearStop: true,
+  gridfinity: true, openFloor: true, label: true, antiTip: true, tipFused: false, rearStop: true, split: true,
 };
 
 // ---------- Etagen ----------

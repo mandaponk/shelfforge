@@ -3,6 +3,7 @@ import Module from 'manifold-3d';
 import wasmUrl from 'manifold-3d/manifold.wasm?url';
 import { makeGenerator, DEFAULTS, PRESETS, ORIENT, C } from './generator.js';
 import { triangles, toSTL, makeZip, download } from './export.js';
+import { makeSplitter } from './split.js';
 import { Viewer } from './viewer.js';
 import * as THREE from 'three';
 import { strToU8 } from 'fflate';
@@ -10,7 +11,7 @@ import { strToU8 } from 'fflate';
 const $ = (s) => document.querySelector(s);
 const form = $('#cfg');
 const NUM = ['b', 't', 'h', 'recess', 'rear', 'bx', 'by', 'bz'];
-const BOOL = ['gridfinity', 'openFloor', 'label', 'antiTip', 'tipFused', 'rearStop'];
+const BOOL = ['gridfinity', 'openFloor', 'label', 'antiTip', 'tipFused', 'rearStop', 'split'];
 
 // ---------- Zustand (inkl. Link-Hash) ----------
 let p = { ...DEFAULTS };
@@ -100,6 +101,7 @@ setStatus('lädt Geometrie-Kern …', true);
 const wasm = await Module({ locateFile: () => wasmUrl });
 wasm.setup();
 const gen = makeGenerator(wasm);
+const splitter = makeSplitter(wasm);
 const viewer = new Viewer($('#canvas'));
 
 let model = null;      // letztes Ergebnis
@@ -134,9 +136,9 @@ function rebuild() {
 
   // Teile sammeln
   parts = [];
-  const add = (name, qty, man, orient, sub = '') => parts.push({ name, qty, man, orient, sub });
-  add('Seitenwand links', 1, model.wallL, ORIENT.lieLeft);
-  add('Seitenwand rechts', 1, model.wallR, ORIENT.lieRight);
+  const add = (name, qty, man, orient) => parts.push({ name, qty, man, orient });
+  add('Seitenwand links', 1, model.wallL, 'lieLeft');
+  add('Seitenwand rechts', 1, model.wallR, 'lieRight');
   const byTh = new Map(), byTray = new Map();
   lv.list.forEach((L, i) => {
     const k = L.th.toFixed(1);
@@ -150,7 +152,7 @@ function rebuild() {
   const tipTxt = p.antiTip && p.tipFused ? ' + Kippschutz' : '';
   for (const [t, v] of byTray) {
     const sfx = !multiTray ? '' : byTray.size === byTh.size ? ` · ${v.k} mm hoch` : ` · Etage ${v.et.join(', ')}`;
-    add(`Wanne${tipTxt}${sfx}`, v.et.length, t, ORIENT.asIs);
+    add(`Wanne${tipTxt}${sfx}`, v.et.length, t, 'asIs');
   }
   const byTip = new Map();
   lv.list.forEach((L, i) => {
@@ -163,22 +165,39 @@ function rebuild() {
   const multiTip = byTip.size > 1;
   for (const [, v] of byTip) {
     const sfx = multiTip ? ` · Etage ${v.et.join(', ')}` : '';
-    add(`Kippschutz links${sfx}`, v.et.length, v.tip, ORIENT.lieLeft);
-    add(`Kippschutz rechts${sfx}`, v.et.length, v.tip.mirror([1, 0, 0]), ORIENT.lieRight);
+    add(`Kippschutz links${sfx}`, v.et.length, v.tip, 'lieLeft');
+    add(`Kippschutz rechts${sfx}`, v.et.length, v.tip.mirror([1, 0, 0]), 'lieRight');
   }
-  if (d.hasLabel) for (const [k, v] of byTh) add(`Schild${multi ? ` · ${k} mm` : ''}`, v.idx.length, gen.label(d, v.th), ORIENT.frontDown);
+  if (d.hasLabel) for (const [k, v] of byTh) add(`Schild${multi ? ` · ${k} mm` : ''}`, v.idx.length, gen.label(d, v.th), 'frontDown');
+
+  // Maße in Drucklage; zu große Teile optional in druckbare Stücke teilen
+  const bed = [p.bx, p.by, p.bz];
+  const fitsBed = ([x, y, z]) => ((x <= p.bx && y <= p.by) || (x <= p.by && y <= p.bx)) && z <= p.bz;
+  const splitCache = new Map();
+  const out = [];
+  let splitCount = 0;
+  for (const pt of parts) {
+    const { tris, size } = triangles(pt.man, ORIENT[pt.orient]);
+    if (fitsBed(size) || !p.split) { out.push({ ...pt, tris, size }); continue; }
+    if (!splitCache.has(pt.man)) splitCache.set(pt.man, splitter.split(pt.man, pt.orient, bed));
+    const res = splitCache.get(pt.man);
+    if (res.pieces.length < 2) { out.push({ ...pt, tris, size }); continue; }
+    splitCount++;
+    res.pieces.forEach((piece, k) => {
+      const t = triangles(piece);
+      out.push({ name: `${pt.name} · Teil ${k + 1}/${res.pieces.length}`, qty: pt.qty, man: piece, orient: 'asIs', tris: t.tris, size: t.size, piece: true });
+    });
+  }
+  parts = out;
 
   let total = 0, tooBig = 0;
   for (const pt of parts) {
-    const { tris, size } = triangles(pt.man, pt.orient);
-    pt.tris = tris; pt.size = size;
     pt.g = pt.man.volume() * C.pla / 1000;
-    const [x, y, z] = size;
-    pt.fit = ((x <= p.bx && y <= p.by) || (x <= p.by && y <= p.bx)) && z <= p.bz;
+    pt.fit = fitsBed(pt.size);
     if (!pt.fit) tooBig++;
     total += pt.g * pt.qty;
   }
-
+  model.splitCount = splitCount;
   renderParts(total, tooBig);
   renderLevels();
   renderChips(tooBig);
@@ -193,7 +212,7 @@ function fmt(n, dig = 0) { return n.toLocaleString('de-DE', { minimumFractionDig
 function renderParts(total, tooBig) {
   const ul = $('#parts');
   ul.innerHTML = parts.map((pt, i) => `
-    <li data-i="${i}" class="${selected === i ? 'sel' : ''}" title="In Drucklage anzeigen">
+    <li data-i="${i}" class="${selected === i ? 'sel' : ''}${pt.piece ? ' piece' : ''}" title="In Drucklage anzeigen">
       <span class="q">${pt.qty}×</span>
       <span class="n">${pt.name}<small>${pt.size.map((v) => fmt(v, v < 10 ? 1 : 0)).join(' × ')} · ${fmt(pt.g)} g</small></span>
       <span class="fit ${pt.fit ? 'ok' : 'no'}">${pt.fit ? 'passt' : 'zu groß'}</span>
@@ -219,6 +238,7 @@ function renderChips(tooBig) {
     p.gridfinity ? `<span>Raster <b>${d.nx} × ${d.ny}</b></span>` : '',
     `<span>${pitch}</span>`,
     `<span>Seitenwand-Tiefe <b>${fmt(d.T)} mm</b></span>`,
+    model.splitCount ? `<span><b>${model.splitCount}</b> Teil(e) geteilt · Puzzle-Laschen verkleben</span>` : '',
     tooBig ? `<span style="border-color:var(--bad)">${tooBig} Teil(e) zu groß für ${p.bx}×${p.by}×${p.bz}</span>` : `<span>alle Teile passen aufs Bett</span>`,
   ].join('');
 }
@@ -240,7 +260,7 @@ function draw() {
     g.computeVertexNormals();
     viewer.addPart(g, { color: pt.fit ? '#2a3b2a' : '#3b2424', edge: pt.fit ? '#C6FF3D' : '#FF6B6B' });
     const key = `part${i}-${p.bx}-${p.by}`;
-    if (framed !== key) { viewer.frame([0, 0, pt.size[2] / 2], Math.max(p.bx, p.by) * 1.1, [0.6, -1.2, 1.1]); framed = key; }
+    if (framed !== key) { viewer.frame([0, 0, pt.size[2] / 2], Math.max(p.bx, p.by) * 1.75, [0.35, -0.9, 1.6]); framed = key; }
     return;
   }
   const { lv, d } = model;
@@ -298,6 +318,7 @@ $('#zip').addEventListener('click', () => {
     files[fn] = toSTL(pt.tris, pt.name);
     lines.push(`${pt.qty}× ${pt.name}  (${pt.size.map((v) => v.toFixed(1)).join(' × ')} mm, ${pt.g.toFixed(0)} g${pt.fit ? '' : ', ZU GROSS für das Druckbett'})`);
   }
+  if (parts.some((pt) => pt.piece)) lines.push('', 'Geteilte Teile („Teil x/y“): Stücke an den Puzzle-Laschen zusammenstecken und verkleben (z. B. Sekundenkleber oder 2K-Epoxid).');
   lines.push('', `Konfiguration: ${location.href}`);
   files['stueckliste.txt'] = strToU8(lines.join('\n'));
   files['config.json'] = strToU8(JSON.stringify({ generator: 'shelfforge', version: '0.1', params: p }, null, 2));
