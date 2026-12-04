@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ShelfForge – Schubladen-Konfigurator</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 30'%3E%3Cpath d='M15 3L26 9V21L15 27L4 21V9Z' fill='none' stroke='%23C6FF3D' stroke-width='2.5'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;700&display=swap">
+</head>
+<body>
+<header class="top">
+  <div class="wrap top-in">
+    <a class="logo" href="./">
+      <svg width="28" height="28" viewBox="0 0 30 30" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M15 3 L26 9 L26 21 L15 27 L4 21 L4 9 Z"/><path d="M4 13 L15 19 L26 13"/><path d="M4 17 L15 23 L26 17"/><path d="M15 19 L15 27"/></svg>
+      <span>SHELF<b>FORGE</b></span>
+    </a>
+    <nav aria-label="Hauptnavigation">
+      <a class="active" href="./">Konfigurator</a>
+      <span class="soon">Community <small>bald</small></span>
+    </nav>
+    <span class="tag">Prototyp · v0.1</span>
+  </div>
+</header>
+
+<section class="wrap hero">
+  <div>
+    <div class="kicker">// PARAMETRISCHER SCHUBLADEN-GENERATOR</div>
+    <h1>Schubladen für jedes Regal. <span>Gedruckt, nicht gekauft.</span></h1>
+    <p>Fachmaße und Drucker eingeben, Schubladen wählen – die STLs entstehen live in deinem Browser. Gridfinity-kompatibel, druckbar ohne Supports.</p>
+  </div>
+</section>
+
+<main class="wrap grid">
+  <form id="cfg" class="panel" autocomplete="off" aria-label="Konfiguration">
+    <fieldset>
+      <legend>01 · FACH</legend>
+      <label>Regal-Vorlage
+        <select name="shelf"></select>
+      </label>
+      <div class="three">
+        <label>Breite<span class="num"><input name="b" type="number" min="120" max="2000" step="1"><i>mm</i></span></label>
+        <label>Tiefe<span class="num"><input name="t" type="number" min="120" max="2000" step="1"><i>mm</i></span></label>
+        <label>Höhe<span class="num"><input name="h" type="number" min="60" max="2000" step="1"><i>mm</i></span></label>
+      </div>
+      <details>
+        <summary>Feinheiten</summary>
+        <div class="two">
+          <label>Rücksprung vorn<span class="num"><input name="recess" type="number" min="0" max="80" step="0.5"><i>mm</i></span></label>
+          <label>Frei hinten<span class="num"><input name="rear" type="number" min="0" max="400" step="1"><i>mm</i></span></label>
+        </div>
+        <p class="hint">Rücksprung: Platz vor den Schubladen, z. B. für Türen. Frei hinten: um so viel ist die Seitenwand kürzer als das Fach.</p>
+      </details>
+    </fieldset>
+
+    <fieldset>
+      <legend>02 · DRUCKER</legend>
+      <label>Bauraum
+        <select name="printer"></select>
+      </label>
+      <div class="three">
+        <label>X<span class="num"><input name="bx" type="number" min="100" max="1000"><i>mm</i></span></label>
+        <label>Y<span class="num"><input name="by" type="number" min="100" max="1000"><i>mm</i></span></label>
+        <label>Z<span class="num"><input name="bz" type="number" min="50" max="1000"><i>mm</i></span></label>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>03 · SCHUBLADEN</legend>
+      <div class="seg" role="group" aria-label="Modus">
+        <button type="button" data-mode="count">Anzahl</button>
+        <button type="button" data-mode="units">Bin-Höhen (u)</button>
+      </div>
+      <div id="countRow" class="counts" role="group" aria-label="Anzahl Schubladen"></div>
+      <label id="unitsRow">Höhen von unten nach oben
+        <input name="units" type="text" placeholder="z. B. 3, 3, 6, 10">
+      </label>
+      <ol id="levels" class="levels"></ol>
+      <p id="lvError" class="warn" hidden></p>
+    </fieldset>
+
+    <fieldset>
+      <legend>04 · OPTIONEN</legend>
+      <label class="chk"><input type="checkbox" name="gridfinity">Gridfinity-Raster <span id="gfInfo" class="mono"></span></label>
+      <label class="chk"><input type="checkbox" name="openFloor">Offene Rasterböden</label>
+      <label class="chk"><input type="checkbox" name="label">Schildhalter</label>
+      <label class="chk"><input type="checkbox" name="antiTip">Kippschutz</label>
+      <label class="chk sub"><input type="checkbox" name="tipFused">direkt an die Wanne angedruckt <span class="mono">kein Kleben</span></label>
+      <label class="chk"><input type="checkbox" name="rearStop">Endanschlag hinten</label>
+    </fieldset>
+  </form>
+
+  <section class="panel view" aria-label="3D-Vorschau">
+    <div class="viewbar">
+      <div class="seg" role="group" aria-label="Ansicht">
+        <button type="button" data-view="assembled" aria-pressed="true">Montiert</button>
+        <button type="button" data-view="part" aria-pressed="false">Drucklage</button>
+      </div>
+      <label class="pull">Auszug <input id="pull" type="range" min="0" max="100" value="55"></label>
+      <span id="status" class="status mono"><i></i>bereit</span>
+    </div>
+    <div id="canvas" class="canvas"></div>
+    <div id="chips" class="chips mono"></div>
+  </section>
+
+  <aside class="side">
+    <section class="panel">
+      <h2>05 · TEILE</h2>
+      <ul id="parts" class="parts"></ul>
+      <div class="total"><span>PLA gesamt</span><b id="total" class="big">–</b></div>
+      <button id="zip" type="button" class="primary">
+        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 21h16"/></svg>
+        STL-Paket herunterladen (.zip)
+      </button>
+      <button id="share" type="button" class="ghost">Link zu dieser Konfiguration kopieren</button>
+      <p class="hint">Alle STLs liegen bereits in Drucklage. Gewicht: Volumen × 1,24 g/cm³ (PLA, massiv).</p>
+    </section>
+  </aside>
+</main>
+
+<footer class="wrap foot">
+  <span>Generator: MIT · Designs: CC-BY-SA · Gridfinity-kompatibel</span>
+  <span>Geometrie: Manifold · Vorschau: three.js</span>
+</footer>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>
